@@ -15,6 +15,7 @@ class ProfileController extends Controller
     public function index(): View
     {
         $user = Auth::user();
+        Order::expireStaleOrders($user->id);
 
         $orders = collect();
         if (class_exists(Order::class) && Schema::hasTable('orders')) {
@@ -45,6 +46,7 @@ class ProfileController extends Controller
 
         $paidOrders = $orders->filter(fn ($o) => in_array(strtolower((string) ($o->payment_status ?? $o->status ?? '')), ['paid', 'settlement', 'success', 'completed']));
         $pendingOrders = $orders->filter(fn ($o) => in_array(strtolower((string) ($o->payment_status ?? $o->status ?? '')), ['pending', 'unpaid', 'waiting']));
+        $refundedOrders = $orders->filter(fn ($o) => strtolower((string) ($o->payment_status ?? $o->status ?? '')) === 'refunded');
 
         $eticketRoute = 'checkout.confirm';
         $pdfRoute = 'checkout.pdf';
@@ -55,6 +57,7 @@ class ProfileController extends Controller
             'orders',
             'paidOrders',
             'pendingOrders',
+            'refundedOrders',
             'eticketRoute',
             'pdfRoute',
             'payRoute'

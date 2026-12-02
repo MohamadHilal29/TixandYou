@@ -21,7 +21,17 @@ class CheckoutController extends Controller
 {
     public function selectTickets(Request $request, Event $event): RedirectResponse
     {
-        abort_if($event->status !== 'published', 404);
+        Event::syncPastDueEvents();
+        Order::expireStaleOrders();
+        $event->refresh();
+
+        abort_if(! in_array($event->status, ['published', 'completed', 'cancelled'], true), 404);
+
+        if ($event->status !== 'published' || $event->is_past_due || $event->is_cancelled) {
+            return redirect()
+                ->route('event.detail', $event->slug)
+                ->withErrors(['tickets' => 'Penjualan tiket untuk event ini sudah ditutup.']);
+        }
 
         $quantities = $request->input('quantities', []);
         $selectedItems = [];
@@ -145,10 +155,18 @@ class CheckoutController extends Controller
             return redirect()->route('home');
         }
 
+        $event = Event::find($cart['event_id']);
+        if (! $event || $event->status !== 'published' || $event->is_past_due || $event->is_cancelled) {
+            session()->forget(['checkout_cart', 'checkout_participant']);
+            return redirect()->route('home')->withErrors(['tickets' => 'Maaf, event ini sudah ditutup atau tidak lagi menerima pemesanan.']);
+        }
+
         $totalQty = collect($cart['items'])->sum('qty');
         if ($totalQty < 1 || $totalQty > 5) {
             return redirect()->route('home')->withErrors(['tickets' => 'Jumlah tiket tidak valid (maksimal 5 tiket per transaksi).']);
         }
+
+        Order::expireStaleOrders();
 
         try {
             $orderId = DB::transaction(function () use ($cart, $participant, $totalQty, $request) {
@@ -180,6 +198,7 @@ class CheckoutController extends Controller
                 $serviceFee = (int) round($recalculatedSubtotal * 0.05);
                 $totalAmount = $recalculatedSubtotal + $serviceFee;
                 $orderCode = 'ORD-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5));
+                $snapToken = 'SNAP-' . strtoupper(Str::random(16));
 
                 $columns = Schema::getColumnListing('orders');
                 $payload = [
@@ -199,9 +218,26 @@ class CheckoutController extends Controller
                 if (in_array('quantity', $columns)) $payload['quantity'] = $totalQty;
                 if (in_array('subtotal', $columns)) $payload['subtotal'] = $recalculatedSubtotal;
                 if (in_array('service_fee', $columns)) $payload['service_fee'] = $serviceFee;
+                if (in_array('platform_fee', $columns)) $payload['platform_fee'] = $serviceFee;
                 if (in_array('total_amount', $columns)) $payload['total_amount'] = $totalAmount;
                 if (in_array('payment_status', $columns)) $payload['payment_status'] = 'pending';
                 if (in_array('status', $columns)) $payload['status'] = 'pending';
+                if (in_array('snap_token', $columns)) $payload['snap_token'] = $snapToken;
+                if (in_array('items_snapshot', $columns)) {
+                    $snapshotItems = [];
+                    $hList = $participant['holders'] ?? [];
+                    $hIdx = 0;
+                    foreach ($cart['items'] as $cItem) {
+                        $unitHolders = [];
+                        for ($q = 0; $q < (int) ($cItem['qty'] ?? 1); $q++) {
+                            $unitHolders[] = $hList[$hIdx] ?? null;
+                            $hIdx++;
+                        }
+                        $cItem['holders'] = $unitHolders;
+                        $snapshotItems[] = $cItem;
+                    }
+                    $payload['items_snapshot'] = json_encode($snapshotItems);
+                }
 
                 $insertedOrderId = DB::table('orders')->insertGetId($payload);
 
@@ -237,6 +273,11 @@ class CheckoutController extends Controller
 
     public function paymentPage(Order $order): View|RedirectResponse
     {
+        if ($order->is_expired) {
+            $order->releaseQuotaAndMark('expired');
+            $order->refresh();
+        }
+
         $isPaid = ($order->payment_status ?? $order->status ?? '') === 'paid';
         if ($isPaid) {
             return redirect()->route('checkout.confirm', $order->id);
@@ -253,6 +294,21 @@ class CheckoutController extends Controller
         $request->validate([
             'payment_method' => ['required', 'string', 'max:100'],
         ]);
+
+        if ($order->is_expired) {
+            $order->releaseQuotaAndMark('expired');
+            return redirect()
+                ->route('checkout.payment', $order->id)
+                ->withErrors(['payment' => 'Batas waktu pembayaran 15 menit telah habis. Kuota tiket telah dilepas kembali.']);
+        }
+
+        $order->loadMissing('event');
+        if ($order->event && ($order->event->is_cancelled || $order->event->status === 'cancelled')) {
+            $order->releaseQuotaAndMark('expired');
+            return redirect()
+                ->route('event.detail', $order->event->slug)
+                ->withErrors(['payment' => 'Maaf, event ini baru saja dibatalkan oleh penyelenggara.']);
+        }
 
         $details = session('last_order_details');
 
@@ -321,6 +377,18 @@ class CheckoutController extends Controller
                         $idx++;
                     }
                 }
+            } elseif (! empty($order->items_snapshot)) {
+                foreach ($order->items_snapshot as $item) {
+                    $qty = (int) ($item['qty'] ?? 1);
+                    $itemHolders = $item['holders'] ?? [];
+                    for ($q = 0; $q < $qty; $q++) {
+                        $ticketsToIssue[] = [
+                            'category_id' => $item['category_id'] ?? null,
+                            'holder_name' => $itemHolders[$q]['name'] ?? ($lockedOrder->buyer_name ?? (Auth::user()?->name ?? 'Pemegang Tiket')),
+                            'holder_identity' => $itemHolders[$q]['identity_number'] ?? '-',
+                        ];
+                    }
+                }
             } else {
                 $fallbackCat = TicketCategory::where('event_id', $order->event_id)->first();
                 $qty = (int) ($lockedOrder->total_tickets ?? $lockedOrder->quantity ?? 1);
@@ -372,6 +440,32 @@ class CheckoutController extends Controller
             ->route('checkout.confirm', $order->id)
             ->with('success', 'Pembayaran berhasil dikonfirmasi! E-Ticket Anda telah diterbitkan.')
             ->with('email_status', $emailResult);
+    }
+
+    public function cancelOrder(Request $request, Order $order): RedirectResponse
+    {
+        if (Auth::check() && $order->user_id && (int) $order->user_id !== (int) Auth::id()) {
+            abort(403);
+        }
+
+        if ($order->payment_status !== 'pending') {
+            return back()->withErrors(['payment' => 'Pesanan ini tidak dapat dibatalkan karena statusnya sudah ' . strtoupper($order->payment_status) . '.']);
+        }
+
+        $released = $order->releaseQuotaAndMark('expired');
+        if ($released) {
+            AuditLog::create([
+                'user_id' => Auth::id(),
+                'action' => 'ORDER_CANCELLED',
+                'description' => "Pesanan {$order->order_code} dibatalkan oleh pembeli. Kuota tiket telah dikembalikan.",
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
+        $redirectRoute = Auth::check() ? route('profile') : route('home');
+
+        return redirect($redirectRoute)
+            ->with('success', "Pesanan {$order->order_code} berhasil dibatalkan dan kuota tiket telah dikembalikan.");
     }
 
     public function orderConfirm(Order $order): View

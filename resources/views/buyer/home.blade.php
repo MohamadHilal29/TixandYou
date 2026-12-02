@@ -20,6 +20,13 @@
     ];
 @endphp
 
+@if ($errors->any())
+    <div class="mb-6 p-4 rounded-2xl bg-zinc-100 border border-zinc-300 text-zinc-800 text-xs font-semibold flex items-center justify-between gap-3">
+        <span>{{ $errors->first() }}</span>
+        <button type="button" onclick="this.parentElement.remove()" class="text-zinc-500 hover:text-zinc-900 font-bold cursor-pointer">&#10005;</button>
+    </div>
+@endif
+
 <!-- Hero Banner Slider -->
 <section id="hero-slider" class="relative overflow-hidden rounded-2xl bg-[#14151A] mb-10 border border-zinc-800 group select-none">
     <div id="hero-track" class="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]">
@@ -61,7 +68,7 @@
     </div>
 </section>
 
-<!-- Katalog Event (6 Card per Slide: Grid 3 Kolom x 2 Baris + Smooth Slider) -->
+<!-- Katalog Event -->
 <section id="katalog-event">
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
@@ -69,7 +76,6 @@
             <p class="text-sm text-[#52525B] mt-0.5">Semua event telah terverifikasi resmi oleh tim Tix and You</p>
         </div>
 
-        <!-- Filter Kategori & Kontrol Slider -->
         <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="filterEventCarousel('all', this)"
                     class="cat-pill px-4 py-1.5 text-xs font-semibold rounded-full transition bg-[#0A0A0A] text-white cursor-pointer">
@@ -102,7 +108,6 @@
             <a href="{{ route('home') }}" class="inline-block mt-4 px-4 py-2 text-xs font-semibold text-white bg-[#0A0A0A] rounded-lg">Reset Filter</a>
         </div>
     @else
-        <!-- Sumber Seluruh Card Event -->
         <div id="event-cards-pool" class="hidden">
             @foreach($events as $event)
                 @php
@@ -112,63 +117,138 @@
                     $posterSrc = $posterFile
                         ? (str_starts_with($posterFile, 'http') ? $posterFile : asset('storage/' . ltrim(preg_replace('#^/storage/#', '', $posterFile), '/')))
                         : ($event->banner_url ?? null);
+
+                    $isPastDue = $event->is_past_due || $event->status === 'completed';
+                    $totalQuota = (int) $event->ticketCategories->sum('quota');
+                    $totalSold = (int) $event->ticketCategories->sum('sold');
+                    $totalRemaining = max(0, $totalQuota - $totalSold);
+                    $isSoldOut = !$isPastDue && $totalQuota > 0 && $totalRemaining <= 0;
+                    $isLowStock = !$isPastDue && !$isSoldOut && $totalRemaining > 0 && ($totalRemaining <= 10 || ($totalQuota > 0 && ($totalRemaining / $totalQuota) <= 0.2));
                 @endphp
 
-                <a href="{{ route('event.detail', ['event' => $event->slug]) }}"
-                   data-event-card
-                   data-category="{{ strtolower($eventCat) }}"
-                   class="group bg-white rounded-2xl overflow-hidden border border-zinc-200/80 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col">
+                @if ($isPastDue)
+                    <div data-event-card
+                         data-category="{{ strtolower($eventCat) }}"
+                         title="Event telah selesai dan tidak dapat dibuka"
+                         class="bg-zinc-100 rounded-2xl overflow-hidden border border-zinc-200/80 opacity-75 grayscale cursor-not-allowed select-none flex flex-col">
 
-                    <!-- Header Poster Seragam (Tinggi Fix 220px + Badge Kategori + Judul Overlay) -->
-                    <div style="height: 220px;"
-                         class="relative w-full bg-gradient-to-br from-[#0A0A0A] to-zinc-800 p-5 flex flex-col justify-between overflow-hidden shrink-0">
-                        @if($posterSrc)
-                            <img src="{{ $posterSrc }}"
-                                 alt="{{ $event->title }}"
-                                 class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
-                            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/15"></div>
-                        @endif
+                        <div style="aspect-ratio: 16 / 9;"
+                             class="relative w-full bg-[#14151A] p-4 flex flex-col justify-between overflow-hidden shrink-0">
+                            @if($posterSrc)
+                                <img src="{{ $posterSrc }}"
+                                     alt="{{ $event->title }}"
+                                     class="absolute inset-0 w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/20"></div>
+                            @endif
 
-                        <span class="relative z-10 self-start px-3 py-1 text-[11px] font-semibold bg-white text-[#0A0A0A] rounded-full shadow-xs">
-                            {{ $eventCat }}
-                        </span>
+                            <div class="relative z-10 flex items-center justify-between gap-2">
+                                <span class="px-3 py-1 text-[11px] font-semibold bg-white/90 text-zinc-700 rounded-full shadow-xs">
+                                    {{ $eventCat }}
+                                </span>
+                                <span class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide bg-zinc-800 text-white rounded-full shadow-xs">
+                                    Event Selesai
+                                </span>
+                            </div>
 
-                        <span class="relative z-10 text-white font-bold text-base leading-snug truncate">
-                            {{ $event->title }}
-                        </span>
-                    </div>
-
-                    <!-- Detail Ringkas (Judul, Tanggal, Harga) -->
-                    <div class="p-5 flex flex-col gap-2">
-                        <h3 class="text-base font-bold text-[#0A0A0A] truncate group-hover:text-zinc-700 transition">
-                            {{ $event->title }}
-                        </h3>
-
-                        <div class="flex items-center gap-1.5 text-xs text-[#52525B]">
-                            <svg class="w-4 h-4 text-zinc-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                            </svg>
-                            <span>{{ \Carbon\Carbon::parse($event->event_date)->format('d F Y') }}</span>
+                            <span class="relative z-10 text-zinc-200 font-bold text-sm leading-snug truncate">
+                                {{ $event->title }}
+                            </span>
                         </div>
 
-                        <p class="text-base font-bold text-[#0A0A0A] pt-0.5">
-                            @if($minPrice !== null && (float) $minPrice > 0)
-                                Rp {{ number_format((float) $minPrice, 0, ',', '.') }}
-                            @else
-                                Gratis
-                            @endif
-                        </p>
+                        <div class="p-5 flex flex-col gap-2">
+                            <h3 class="text-base font-bold text-zinc-600 truncate">
+                                {{ $event->title }}
+                            </h3>
+
+                            <div class="flex items-center gap-1.5 text-xs text-zinc-500">
+                                <svg class="w-4 h-4 text-zinc-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                </svg>
+                                <span>{{ \Carbon\Carbon::parse($event->event_date)->format('d F Y') }}</span>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-0.5">
+                                <p class="text-base font-bold text-zinc-400">
+                                    @if($minPrice !== null && (float) $minPrice > 0)
+                                        Rp {{ number_format((float) $minPrice, 0, ',', '.') }}
+                                    @else
+                                        Gratis
+                                    @endif
+                                </p>
+                                <span class="text-[11px] font-bold text-zinc-500">Event Berakhir</span>
+                            </div>
+                        </div>
                     </div>
-                </a>
+                @else
+                    <a href="{{ route('event.detail', ['event' => $event->slug]) }}"
+                       data-event-card
+                       data-category="{{ strtolower($eventCat) }}"
+                       class="group {{ $isSoldOut ? 'bg-zinc-100 opacity-80 grayscale' : 'bg-white' }} rounded-2xl overflow-hidden border border-zinc-200/80 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col">
+
+                        <div style="aspect-ratio: 16 / 9;"
+                             class="relative w-full bg-[#14151A] p-4 flex flex-col justify-between overflow-hidden shrink-0">
+                            @if($posterSrc)
+                                <img src="{{ $posterSrc }}"
+                                     alt="{{ $event->title }}"
+                                     class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/20"></div>
+                            @endif
+
+                            <div class="relative z-10 flex items-center justify-between gap-2">
+                                <span class="px-3 py-1 text-[11px] font-semibold bg-white text-[#0A0A0A] rounded-full shadow-xs">
+                                    {{ $eventCat }}
+                                </span>
+
+                                @if($isSoldOut)
+                                    <span class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide bg-zinc-900 text-white rounded-full shadow-xs">
+                                        Sold Out
+                                    </span>
+                                @elseif($isLowStock)
+                                    <span class="px-2.5 py-1 text-[10px] font-bold bg-amber-500 text-white rounded-full shadow-xs">
+                                        Tiket Terbatas &bull; Sisa {{ $totalRemaining }}
+                                    </span>
+                                @endif
+                            </div>
+
+                            <span class="relative z-10 text-white font-bold text-sm leading-snug truncate">
+                                {{ $event->title }}
+                            </span>
+                        </div>
+
+                        <div class="p-5 flex flex-col gap-2">
+                            <h3 class="text-base font-bold {{ $isSoldOut ? 'text-zinc-600' : 'text-[#0A0A0A] group-hover:text-zinc-700' }} truncate transition">
+                                {{ $event->title }}
+                            </h3>
+
+                            <div class="flex items-center gap-1.5 text-xs text-[#52525B]">
+                                <svg class="w-4 h-4 text-zinc-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                </svg>
+                                <span>{{ \Carbon\Carbon::parse($event->event_date)->format('d F Y') }}</span>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-0.5">
+                                <p class="text-base font-bold {{ $isSoldOut ? 'text-zinc-400 line-through' : 'text-[#0A0A0A]' }}">
+                                    @if($minPrice !== null && (float) $minPrice > 0)
+                                        Rp {{ number_format((float) $minPrice, 0, ',', '.') }}
+                                    @else
+                                        Gratis
+                                    @endif
+                                </p>
+                                @if($isSoldOut)
+                                    <span class="text-[11px] font-bold text-zinc-600">Habis Terjual</span>
+                                @endif
+                            </div>
+                        </div>
+                    </a>
+                @endif
             @endforeach
         </div>
 
-        <!-- Viewport Carousel (6 Card per Slide: Grid 3x2) -->
         <div id="event-carousel-viewport" class="overflow-hidden py-1 -my-1">
             <div id="event-carousel-track" style="align-items: flex-start;" class="flex transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"></div>
         </div>
 
-        <!-- Indikator Halaman Slide -->
         <div id="event-carousel-dots" class="flex items-center justify-center gap-2 mt-6"></div>
     @endif
 </section>
@@ -176,7 +256,6 @@
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-        // 1. Hero Banner Slider
         const slider = document.getElementById('hero-slider');
         const track = document.getElementById('hero-track');
         const dots = document.querySelectorAll('.hero-dot');
@@ -213,73 +292,50 @@
                 if (autoSlideTimer) clearInterval(autoSlideTimer);
             }
 
-            prevBtn?.addEventListener('click', () => {
-                goToSlide(currentIndex - 1);
-                startAutoSlide();
-            });
-
-            nextBtn?.addEventListener('click', () => {
-                goToSlide(currentIndex + 1);
-                startAutoSlide();
-            });
-
-            dots.forEach((dot) => {
+            prevBtn?.addEventListener('click', () => { goToSlide(currentIndex - 1); startAutoSlide(); });
+            nextBtn?.addEventListener('click', () => { goToSlide(currentIndex + 1); startAutoSlide(); });
+            dots.forEach(dot => {
                 dot.addEventListener('click', () => {
-                    goToSlide(parseInt(dot.dataset.slide, 10));
+                    goToSlide(parseInt(dot.getAttribute('data-slide'), 10));
                     startAutoSlide();
                 });
             });
 
             slider.addEventListener('mouseenter', stopAutoSlide);
             slider.addEventListener('mouseleave', startAutoSlide);
-
-            slider.addEventListener('touchstart', (e) => {
-                touchStartX = e.changedTouches[0].screenX;
-                stopAutoSlide();
-            }, { passive: true });
-
-            slider.addEventListener('touchend', (e) => {
+            slider.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+            slider.addEventListener('touchend', e => {
                 const diff = touchStartX - e.changedTouches[0].screenX;
                 if (Math.abs(diff) > 40) {
                     goToSlide(diff > 0 ? currentIndex + 1 : currentIndex - 1);
+                    startAutoSlide();
                 }
-                startAutoSlide();
             }, { passive: true });
 
             startAutoSlide();
         }
 
-        // 2. Katalog Event Smooth Carousel (6 Card per Slide: Grid 3x2)
-        const pool = document.getElementById('event-cards-pool');
+        const cardsPool = document.getElementById('event-cards-pool');
         const carouselViewport = document.getElementById('event-carousel-viewport');
         const carouselTrack = document.getElementById('event-carousel-track');
         const dotsContainer = document.getElementById('event-carousel-dots');
+        const navControls = document.getElementById('event-nav-controls');
         const gridPrevBtn = document.getElementById('event-grid-prev');
         const gridNextBtn = document.getElementById('event-grid-next');
-        const navControls = document.getElementById('event-nav-controls');
 
-        if (pool && carouselTrack) {
-            const allCards = Array.from(pool.querySelectorAll('[data-event-card]'));
+        if (cardsPool && carouselTrack) {
+            const allCards = Array.from(cardsPool.querySelectorAll('[data-event-card]'));
             const CARDS_PER_SLIDE = 6;
             let activePage = 0;
             let totalPages = 1;
             let touchStartGridX = 0;
 
-            function updateCarouselPosition(pageIndex) {
-                activePage = Math.max(0, Math.min(pageIndex, totalPages - 1));
+            function updateCarouselPosition(page) {
+                activePage = Math.max(0, Math.min(page, totalPages - 1));
                 carouselTrack.style.transform = `translateX(-${activePage * 100}%)`;
 
-                if (gridPrevBtn) {
-                    gridPrevBtn.disabled = activePage === 0;
-                    gridPrevBtn.style.opacity = activePage === 0 ? '0.35' : '1';
-                }
-                if (gridNextBtn) {
-                    gridNextBtn.disabled = activePage >= totalPages - 1;
-                    gridNextBtn.style.opacity = activePage >= totalPages - 1 ? '0.35' : '1';
-                }
-
                 if (dotsContainer) {
-                    dotsContainer.querySelectorAll('button').forEach((dot, idx) => {
+                    Array.from(dotsContainer.children).forEach((dot, idx) => {
                         if (idx === activePage) {
                             dot.classList.remove('w-2', 'bg-zinc-300');
                             dot.classList.add('w-6', 'bg-[#0A0A0A]');

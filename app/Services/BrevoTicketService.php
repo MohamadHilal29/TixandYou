@@ -23,7 +23,7 @@ class BrevoTicketService
             ->map(function ($ticket) use ($order, $hasGd) {
                 $code = $ticket->ticket_code ?? $ticket->code ?? $ticket->qr_code ?? ('TIX-' . $ticket->id);
                 $ticket->display_code = $code;
-                $ticket->display_holder = $ticket->holder_name ?? $ticket->participant_name ?? $order->buyer_name ?? 'Pemegang Tiket';
+                $ticket->display_holder = $ticket->attendee_name ?? $ticket->holder_name ?? $ticket->participant_name ?? $order->buyer_name ?? 'Pemegang Tiket';
                 $ticket->display_identity = $ticket->holder_identity ?? $ticket->identity_number ?? '-';
                 $ticket->qr_data_uri = null;
 

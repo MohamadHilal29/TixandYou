@@ -3,6 +3,10 @@
 @section('title', 'Profil & Tiket Saya - Tix and You')
 
 @section('content')
+@php
+    $refundList = $refundedOrders ?? collect();
+@endphp
+
 <div class="space-y-8">
     @if (session('success'))
         <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-medium">
@@ -18,6 +22,43 @@
         </div>
     @endif
 
+    @if ($refundList->isNotEmpty())
+        <div class="p-5 rounded-2xl bg-red-50 border border-red-200 text-red-900 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 text-[10px] font-bold uppercase bg-red-600 text-white rounded-full">
+                        Pemberitahuan Refund
+                    </span>
+                    <h2 class="text-xs sm:text-sm font-bold">
+                        {{ $refundList->count() }} Transaksi Tiket Anda Dibatalkan &amp; Masuk Proses Refund
+                    </h2>
+                </div>
+            </div>
+
+            <div class="space-y-2">
+                @foreach ($refundList as $refOrder)
+                    <div class="p-3.5 rounded-xl bg-white/90 border border-red-200/80 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div class="space-y-0.5">
+                            <p class="font-bold text-[#0A0A0A]">
+                                {{ $refOrder->event->title ?? 'Event Dibatalkan' }}
+                                <span class="font-mono font-normal text-[#52525B]">({{ $refOrder->order_code }})</span>
+                            </p>
+                            <p class="text-[11px] text-red-800">
+                                Alasan: {{ $refOrder->event->rejection_reason ?? 'Event dibatalkan oleh penyelenggara/admin.' }}
+                            </p>
+                        </div>
+                        <div class="sm:text-right shrink-0">
+                            <p class="font-bold text-[#0A0A0A]">Rp {{ number_format((float) $refOrder->total_amount, 0, ',', '.') }}</p>
+                            <span class="inline-block px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-800 rounded-full">
+                                REFUNDED &bull; TIKET NONAKTIF
+                            </span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <!-- Header Ringkasan Akun & Status Mitra EO -->
     <div class="bg-white rounded-3xl p-6 sm:p-8 border border-zinc-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div class="flex items-center gap-4">
@@ -28,14 +69,13 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <h1 class="text-xl sm:text-2xl font-extrabold text-[#0A0A0A]">{{ $user->name }}</h1>
                     <span class="px-2.5 py-0.5 text-[11px] font-bold uppercase bg-zinc-100 text-[#0A0A0A] border border-zinc-200 rounded-full">
-                        {{ $user->role === 'user' ? 'user' : $user->role }}
+                        {{ $user->role }}
                     </span>
                 </div>
                 <p class="text-xs text-[#52525B]">{{ $user->email }} &bull; {{ $user->phone ?: 'Nomor WhatsApp belum diisi' }}</p>
             </div>
         </div>
 
-        <!-- Status Pengajuan EO -->
         <div class="flex flex-col sm:items-end gap-2">
             @if ($user->eo_status === 'pending')
                 <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-xl">
@@ -66,6 +106,12 @@
                 class="profile-tab-btn px-4 py-2 text-xs font-semibold rounded-xl bg-white text-[#52525B] border border-zinc-200 hover:border-[#0A0A0A] transition cursor-pointer">
             Menunggu Pembayaran ({{ $pendingOrders->count() }})
         </button>
+        @if ($refundList->isNotEmpty())
+            <button type="button" onclick="switchProfileTab('refunded', this)"
+                    class="profile-tab-btn px-4 py-2 text-xs font-semibold rounded-xl bg-white text-red-700 border border-red-200 hover:border-red-600 transition cursor-pointer">
+                Refund / Dibatalkan ({{ $refundList->count() }})
+            </button>
+        @endif
         <button type="button" onclick="switchProfileTab('history', this)"
                 class="profile-tab-btn px-4 py-2 text-xs font-semibold rounded-xl bg-white text-[#52525B] border border-zinc-200 hover:border-[#0A0A0A] transition cursor-pointer">
             Semua Riwayat ({{ $orders->count() }})
@@ -76,7 +122,7 @@
         </button>
     </div>
 
-    <!-- TAB 1: TIKET SAYA (LUNAS - E-TICKET QR & PDF SAMA PERSIS DENGAN EMAIL) -->
+    <!-- TAB 1: TIKET SAYA -->
     <section id="tab-tickets" class="profile-tab-panel space-y-4">
         @if ($paidOrders->isEmpty())
             <div class="bg-white rounded-2xl p-10 text-center border border-zinc-200/80 space-y-3">
@@ -91,11 +137,9 @@
                 @foreach ($paidOrders as $order)
                     @php
                         $invoiceCode = $order->invoice_number ?? $order->order_code ?? ('ORD-' . $order->id);
-                        $firstTicket = $order->tickets->first() ?? null;
-                        $ticketParam = $firstTicket?->ticket_code ?? $firstTicket?->qr_token ?? $order->invoice_number ?? $order->order_code ?? $order->id;
                         $eticketUrl = route('checkout.confirm', $order->id);
                         $pdfUrl = route('checkout.pdf', $order->id);
-                        $totalQty = $order->tickets->count() ?: ($order->items->sum('quantity') ?: 1);
+                        $totalQty = $order->tickets->count() ?: 1;
                     @endphp
                     <div class="bg-white rounded-2xl border border-zinc-200/80 shadow-xs overflow-hidden flex flex-col justify-between">
                         <div class="p-5 space-y-3">
@@ -121,7 +165,7 @@
                                     @foreach ($order->tickets as $t)
                                         <div class="flex items-center justify-between text-[11px]">
                                             <span class="font-semibold text-[#0A0A0A]">{{ $t->ticketCategory->name ?? 'Tiket Masuk' }}</span>
-                                            <span class="font-mono text-[#52525B]">{{ $t->ticket_code ?? $t->qr_token }}</span>
+                                            <span class="font-mono text-[#52525B]">{{ $t->ticket_code }}</span>
                                         </div>
                                     @endforeach
                                 </div>
@@ -133,10 +177,10 @@
                                class="flex-1 text-center py-2 px-3 text-xs font-semibold text-white bg-[#0A0A0A] hover:bg-zinc-800 rounded-xl transition">
                                 Lihat E-Ticket QR
                             </a>
-                            @if ($pdfUrl)
-                                <a href="{{ $pdfUrl }}" target="_blank"
-                                   class="py-2 px-3.5 text-xs font-semibold text-[#0A0A0A] bg-white hover:bg-zinc-100 border border-zinc-300 rounded-xl transition">Download PDF</a>
-                            @endif
+                            <a href="{{ $pdfUrl }}" target="_blank"
+                               class="py-2 px-3.5 text-xs font-semibold text-[#0A0A0A] bg-white hover:bg-zinc-100 border border-zinc-300 rounded-xl transition">
+                                Download PDF
+                            </a>
                         </div>
                     </div>
                 @endforeach
@@ -155,28 +199,71 @@
                 @foreach ($pendingOrders as $order)
                     @php
                         $invoiceCode = $order->invoice_number ?? $order->order_code ?? ('ORD-' . $order->id);
-                        $totalNominal = $order->total_amount ?? $order->total_price ?? 0;
+                        $totalNominal = $order->total_amount ?? 0;
                         $payUrl = route('checkout.payment', $order->id);
+                        $minsLeft = max(0, now()->diffInMinutes($order->expires_at, false));
                     @endphp
                     <div class="bg-white rounded-2xl p-5 border border-zinc-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div class="space-y-1">
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
                                 <span class="px-2.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full">PENDING</span>
                                 <span class="text-xs font-mono text-[#52525B]">{{ $invoiceCode }}</span>
+                                <span class="text-[11px] font-semibold text-amber-700">&bull; Sisa waktu ~{{ $minsLeft }} menit</span>
                             </div>
                             <h4 class="text-sm font-bold text-[#0A0A0A]">{{ $order->event->title ?? 'Pesanan Tiket' }}</h4>
                             <p class="text-xs text-[#52525B]">Total Tagihan: <strong class="text-[#0A0A0A]">Rp {{ number_format((float) $totalNominal, 0, ',', '.') }}</strong></p>
                         </div>
 
-                        <a href="{{ $payUrl }}"
-                           class="px-4 py-2.5 text-xs font-semibold text-white bg-[#0A0A0A] hover:bg-zinc-800 rounded-xl transition text-center">
-                            Lanjutkan Pembayaran
-                        </a>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <form action="{{ route('checkout.payment.cancel', $order->id) }}" method="POST"
+                                  onsubmit="return confirm('Batalkan pesanan ini dan kembalikan kuota tiket?');">
+                                @csrf
+                                <button type="submit"
+                                        class="px-3.5 py-2.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition cursor-pointer">
+                                    Batalkan
+                                </button>
+                            </form>
+                            <a href="{{ $payUrl }}"
+                               class="px-4 py-2.5 text-xs font-semibold text-white bg-[#0A0A0A] hover:bg-zinc-800 rounded-xl transition text-center">
+                                Lanjutkan Pembayaran
+                            </a>
+                        </div>
                     </div>
                 @endforeach
             </div>
         @endif
     </section>
+
+    <!-- TAB REFUND / EVENT DIBATALKAN -->
+    @if ($refundList->isNotEmpty())
+        <section id="tab-refunded" class="profile-tab-panel hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                @foreach ($refundList as $order)
+                    @php
+                        $invoiceCode = $order->invoice_number ?? $order->order_code ?? ('ORD-' . $order->id);
+                    @endphp
+                    <div class="bg-white rounded-2xl border border-red-200 shadow-xs p-5 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="px-2.5 py-0.5 text-[10px] font-bold bg-red-100 text-red-800 rounded-full">
+                                REFUNDED &bull; EVENT DIBATALKAN
+                            </span>
+                            <span class="text-[11px] font-mono text-[#52525B]">{{ $invoiceCode }}</span>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-extrabold text-[#0A0A0A]">{{ $order->event->title ?? 'Event Dibatalkan' }}</h3>
+                            <p class="text-xs text-red-700 mt-1">
+                                Alasan pembatalan: {{ $order->event->rejection_reason ?? 'Event dibatalkan oleh penyelenggara/admin.' }}
+                            </p>
+                        </div>
+                        <div class="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs">
+                            <span class="text-[#52525B]">Nominal Pengembalian Dana</span>
+                            <span class="font-extrabold text-[#0A0A0A]">Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     <!-- TAB 3: SEMUA RIWAYAT TRANSAKSI -->
     <section id="tab-history" class="profile-tab-panel hidden">
@@ -199,8 +286,14 @@
                             @foreach ($orders as $order)
                                 @php
                                     $invoiceCode = $order->invoice_number ?? $order->order_code ?? ('ORD-' . $order->id);
-                                    $totalNominal = $order->total_amount ?? $order->total_price ?? 0;
+                                    $totalNominal = $order->total_amount ?? 0;
                                     $st = strtoupper((string) ($order->payment_status ?? $order->status ?? 'PENDING'));
+                                    $badgeClass = match (true) {
+                                        in_array($st, ['PAID', 'SETTLEMENT', 'SUCCESS']) => 'bg-emerald-100 text-emerald-800',
+                                        $st === 'REFUNDED' => 'bg-red-100 text-red-800',
+                                        $st === 'EXPIRED' => 'bg-zinc-200 text-zinc-700',
+                                        default => 'bg-amber-100 text-amber-800',
+                                    };
                                 @endphp
                                 <tr>
                                     <td class="py-3.5 px-5 font-mono text-[#0A0A0A]">{{ $invoiceCode }}</td>
@@ -208,7 +301,7 @@
                                     <td class="py-3.5 px-5 text-[#52525B]">{{ $order->created_at?->format('d M Y, H:i') }}</td>
                                     <td class="py-3.5 px-5 font-bold text-[#0A0A0A]">Rp {{ number_format((float) $totalNominal, 0, ',', '.') }}</td>
                                     <td class="py-3.5 px-5">
-                                        <span class="px-2.5 py-0.5 text-[10px] font-bold rounded-full {{ in_array($st, ['PAID', 'SETTLEMENT', 'SUCCESS']) ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-700' }}">
+                                        <span class="px-2.5 py-0.5 text-[10px] font-bold rounded-full {{ $badgeClass }}">
                                             {{ $st }}
                                         </span>
                                     </td>
@@ -223,7 +316,6 @@
 
     <!-- TAB 4: PENGATURAN AKUN -->
     <section id="tab-settings" class="profile-tab-panel hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Edit Data Diri -->
         <form action="{{ route('profile.update') }}" method="POST" class="bg-white rounded-2xl p-6 border border-zinc-200/80 space-y-4">
             @csrf
             @method('PUT')
@@ -253,7 +345,6 @@
             </button>
         </form>
 
-        <!-- Ubah Kata Sandi -->
         <form action="{{ route('profile.password') }}" method="POST" class="bg-white rounded-2xl p-6 border border-zinc-200/80 space-y-4">
             @csrf
             @method('PUT')
@@ -287,7 +378,7 @@
 @push('scripts')
 <script>
     function switchProfileTab(tabName, btn) {
-        document.querySelectorAll('.profile-tab-panel').forEach(p => p.classList.add('hidden'));
+        document.querySelectorAll('.profile-tab-panel').forEach(panel => panel.classList.add('hidden'));
         document.getElementById('tab-' + tabName)?.classList.remove('hidden');
 
         document.querySelectorAll('.profile-tab-btn').forEach(b => {

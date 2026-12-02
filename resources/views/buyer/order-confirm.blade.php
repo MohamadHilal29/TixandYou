@@ -46,7 +46,7 @@
         @foreach ($tickets as $idx => $ticket)
             @php
                 $code = $ticket->ticket_code ?? $ticket->code ?? $ticket->qr_code ?? ('TIX-' . $ticket->id);
-                $holder = $ticket->holder_name ?? $ticket->participant_name ?? $order->buyer_name ?? 'Pemegang Tiket';
+                $holder = $ticket->attendee_name ?? $ticket->holder_name ?? $ticket->participant_name ?? $order->buyer_name ?? 'Pemegang Tiket';
                 $identity = $ticket->holder_identity ?? $ticket->identity_number ?? '-';
                 $isUsed = in_array($ticket->status ?? '', ['checked_in', 'used'], true);
             @endphp

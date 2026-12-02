@@ -13,6 +13,7 @@ class Ticket extends Model
         'event_id',
         'ticket_code',
         'attendee_name',
+        'identity_number',
         'status',
         'checked_in_at',
         'checked_in_by',

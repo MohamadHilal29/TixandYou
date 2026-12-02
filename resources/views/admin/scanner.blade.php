@@ -142,7 +142,7 @@
                         @foreach ($recentCheckIns as $item)
                             <tr>
                                 <td class="py-3 pr-4 font-mono font-bold text-[#0A0A0A]">{{ $item->ticket_code ?? $item->code ?? $item->qr_code }}</td>
-                                <td class="py-3 px-4 text-[#0A0A0A]">{{ $item->holder_name ?? $item->participant_name ?? $item->buyer_name }}</td>
+                                <td class="py-3 px-4 text-[#0A0A0A]">{{ $item->attendee_name ?? $item->holder_name ?? $item->participant_name ?? $item->buyer_name }}</td>
                                 <td class="py-3 px-4 text-[#52525B]">{{ $item->category_name ?? 'Reguler' }}</td>
                                 <td class="py-3 px-4 text-[#52525B]">{{ $item->event_title }}</td>
                                 <td class="py-3 pl-4 text-[#52525B]">{{ $item->checkin_at ?? $item->checked_in_at ?? $item->updated_at ?? '-' }}</td>

@@ -5,9 +5,12 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class TicketCategory extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'event_id',
         'name',
@@ -27,6 +30,11 @@ class TicketCategory extends Model
     }
 
     public function getAvailableQuotaAttribute(): int
+    {
+        return max(0, $this->quota - $this->sold);
+    }
+
+    public function getRemainingQuotaAttribute(): int
     {
         return max(0, $this->quota - $this->sold);
     }

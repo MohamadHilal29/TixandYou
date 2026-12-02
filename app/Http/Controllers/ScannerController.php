@@ -16,20 +16,22 @@ class ScannerController extends Controller
 {
     public function index(): View
     {
-        $user = Auth::user();$ticketCols = Schema::getColumnListing('tickets');
+        $user = Auth::user();
+        $ticketCols = Schema::getColumnListing('tickets');
 
-        $eventsQuery = Event::where('status', 'published')->orderBy('event_date', 'asc');
+        $eventsQuery = Event::whereIn('status', ['published', 'completed'])->orderBy('event_date', 'asc');
         if ($user->role === 'eo') {
-            $eventsQuery->where('eo_id',$user->id);
+            $eventsQuery->where('eo_id', $user->id);
         }
-        $events =$eventsQuery->get();
-        $eventIds =$events->pluck('id');
+        $events = $eventsQuery->get();
+        $eventIds = $events->pluck('id');
 
         $ticketsQuery = DB::table('tickets')
             ->join('orders', 'tickets.order_id', '=', 'orders.id')
             ->join('events', 'orders.event_id', '=', 'events.id')
             ->leftJoin('ticket_categories', 'tickets.ticket_category_id', '=', 'ticket_categories.id')
             ->whereIn('events.id', $eventIds)
+            ->where('tickets.status', '!=', 'refunded')
             ->select(
                 'tickets.*',
                 'events.title as event_title',
@@ -37,27 +39,32 @@ class ScannerController extends Controller
                 'orders.buyer_name'
             );
 
-        $allTickets = (clone$ticketsQuery)->get();
-        $totalIssued =$allTickets->count();
-        $totalCheckedIn =$allTickets->filter(function ($t) {$state = $t->checkin_status ?? $t->status ?? '';
+        $allTickets = (clone $ticketsQuery)->get();
+        $totalIssued = $allTickets->count();
+        $totalCheckedIn = $allTickets->filter(function ($t) {
+            $state = $t->checkin_status ?? $t->status ?? '';
             return in_array($state, ['used', 'checked_in'], true)
                 || ! empty($t->checkin_at ?? $t->checked_in_at ?? $t->scanned_at ?? null);
         })->count();
 
-        $recentQuery = clone$ticketsQuery;
-        if (in_array('checkin_status', $ticketCols, true)) {$recentQuery->where('tickets.checkin_status', 'used');
-        } elseif (in_array('status', $ticketCols, true)) {$recentQuery->whereIn('tickets.status', ['used', 'checked_in']);
-        } elseif (in_array('checkin_at', $ticketCols, true)) {$recentQuery->whereNotNull('tickets.checkin_at');
-        } elseif (in_array('checked_in_at', $ticketCols, true)) {$recentQuery->whereNotNull('tickets.checked_in_at');
+        $recentQuery = clone $ticketsQuery;
+        if (in_array('checkin_status', $ticketCols, true)) {
+            $recentQuery->where('tickets.checkin_status', 'used');
+        } elseif (in_array('status', $ticketCols, true)) {
+            $recentQuery->whereIn('tickets.status', ['used', 'checked_in']);
+        } elseif (in_array('checkin_at', $ticketCols, true)) {
+            $recentQuery->whereNotNull('tickets.checkin_at');
+        } elseif (in_array('checked_in_at', $ticketCols, true)) {
+            $recentQuery->whereNotNull('tickets.checked_in_at');
         }
 
-        $orderCol = in_array('checkin_at',$ticketCols, true)
+        $orderCol = in_array('checkin_at', $ticketCols, true)
             ? 'tickets.checkin_at'
             : (in_array('checked_in_at', $ticketCols, true)
                 ? 'tickets.checked_in_at'
                 : (in_array('updated_at', $ticketCols, true) ? 'tickets.updated_at' : 'tickets.id'));
 
-        $recentCheckIns =$recentQuery
+        $recentCheckIns = $recentQuery
             ->orderByDesc($orderCol)
             ->limit(10)
             ->get();
@@ -71,10 +78,13 @@ class ScannerController extends Controller
             'ticket_code' => ['required', 'string', 'max:2000'],
         ]);
 
-        $rawInput = trim((string) $request->input('ticket_code'));$normalizedCode = strtoupper($rawInput);$displayCode = Str::limit($rawInput, 42, '...');$user = Auth::user();
+        $rawInput = trim((string) $request->input('ticket_code'));
+        $normalizedCode = strtoupper($rawInput);
+        $displayCode = Str::limit($rawInput, 42, '...');
+        $user = Auth::user();
 
-        // 1. Cek format konteks QR Tix and You (harus diawali TIX- dan alfanumerik)
-        if (! preg_match('/^TIX-[A-Z0-9]{4,32}$/',$normalizedCode)) {
+        // 1. Cek format konteks QR Tix and You
+        if (! preg_match('/^TIX-[A-Z0-9]{4,32}$/', $normalizedCode)) {
             return back()->with('scan_result', [
                 'valid' => false,
                 'state' => 'TiketNotFound',
@@ -85,9 +95,10 @@ class ScannerController extends Controller
             ]);
         }
 
-        $ticketCols = Schema::getColumnListing('tickets');$orderCols = Schema::getColumnListing('orders');
+        $ticketCols = Schema::getColumnListing('tickets');
+        $orderCols = Schema::getColumnListing('orders');
 
-        $codeColumn = in_array('ticket_code',$ticketCols, true)
+        $codeColumn = in_array('ticket_code', $ticketCols, true)
             ? 'ticket_code'
             : (in_array('code', $ticketCols, true) ? 'code' : 'qr_code');
 
@@ -96,14 +107,18 @@ class ScannerController extends Controller
             'events.id as event_id',
             'events.eo_id',
             'events.title as event_title',
+            'events.status as event_status',
             'ticket_categories.name as category_name',
         ];
 
-        if (in_array('payment_status', $orderCols, true)) {$selectFields[] = 'orders.payment_status as order_payment_status';
+        if (in_array('payment_status', $orderCols, true)) {
+            $selectFields[] = 'orders.payment_status as order_payment_status';
         }
-        if (in_array('status', $orderCols, true)) {$selectFields[] = 'orders.status as order_status';
+        if (in_array('status', $orderCols, true)) {
+            $selectFields[] = 'orders.status as order_status';
         }
-        if (in_array('buyer_name', $orderCols, true)) {$selectFields[] = 'orders.buyer_name';
+        if (in_array('buyer_name', $orderCols, true)) {
+            $selectFields[] = 'orders.buyer_name';
         }
 
         $ticket = DB::table('tickets')
@@ -114,7 +129,7 @@ class ScannerController extends Controller
             ->select($selectFields)
             ->first();
 
-        // 2. Branch TiketNotFound -> AlertGagal ("Peringatan: Tiket Tidak Valid!")
+        // 2. Tiket tidak ditemukan
         if (! $ticket) {
             return back()->with('scan_result', [
                 'valid' => false,
@@ -126,11 +141,11 @@ class ScannerController extends Controller
             ]);
         }
 
-        $holderName =$ticket->holder_name ?? $ticket->participant_name ?? $ticket->buyer_name ?? 'Pemegang Tiket';
-        $categoryName =$ticket->category_name ?? 'Reguler';
+        $holderName = $ticket->attendee_name ?? $ticket->holder_name ?? $ticket->participant_name ?? $ticket->attendee_name ?? $ticket->buyer_name ?? 'Pemegang Tiket';
+        $categoryName = $ticket->category_name ?? 'Reguler';
 
         // 3. Validasi kepemilikan event jika petugas adalah EO
-        if ($user->role === 'eo' && (int) $ticket->eo_id !== (int)$user->id) {
+        if ($user->role === 'eo' && (int) $ticket->eo_id !== (int) $user->id) {
             return back()->with('scan_result', [
                 'valid' => false,
                 'state' => 'TiketNotFound',
@@ -144,8 +159,24 @@ class ScannerController extends Controller
             ]);
         }
 
-        // 4. Validasi status lunas pembayaran
+        // 4. Validasi Event Dibatalkan / Tiket Refunded (FR-RFD-04)
         $paymentState = $ticket->order_payment_status ?? $ticket->order_status ?? 'paid';
+        $ticketState = $ticket->status ?? 'valid';
+        if ($ticketState === 'refunded' || $paymentState === 'refunded' || ($ticket->event_status ?? '') === 'cancelled') {
+            return back()->with('scan_result', [
+                'valid' => false,
+                'state' => 'TiketRefunded',
+                'badge' => 'ALERT GAGAL • TIKET REFUNDED / EVENT DIBATALKAN',
+                'code' => $normalizedCode,
+                'title' => 'Peringatan: Tiket Hangus (Refunded)!',
+                'message' => "Tiket {$normalizedCode} tidak berlaku untuk check-in karena event '{$ticket->event_title}' telah dibatalkan dan masuk proses refund.",
+                'holder' => $holderName,
+                'event' => $ticket->event_title,
+                'category' => $categoryName,
+            ]);
+        }
+
+        // 5. Validasi status lunas pembayaran
         $isOrderPaid = in_array($paymentState, ['paid', 'completed', 'confirmed', 'settlement'], true);
         if (! $isOrderPaid) {
             return back()->with('scan_result', [
@@ -161,12 +192,13 @@ class ScannerController extends Controller
             ]);
         }
 
-        // 5. Branch TiketAlreadyUsed (checkin_status == 'used') -> AlertGagal ("Peringatan: Tiket Sudah Pernah Digunakan!")
-        $currentStatus = $ticket->checkin_status ?? $ticket->status ?? 'unused';
+        // 6. Anti-Double Entry
+        $currentStatus = $ticket->checkin_status ?? $ticket->status ?? 'valid';
         $alreadyUsed = in_array($currentStatus, ['used', 'checked_in'], true)
             || ! empty($ticket->checkin_at ?? $ticket->checked_in_at ?? $ticket->scanned_at ?? null);
 
-        if ($alreadyUsed) {$usedTime = $ticket->checkin_at ?? $ticket->checked_in_at ?? $ticket->scanned_at ?? $ticket->updated_at ?? '-';
+        if ($alreadyUsed) {
+            $usedTime = $ticket->checkin_at ?? $ticket->checked_in_at ?? $ticket->scanned_at ?? $ticket->updated_at ?? '-';
             return back()->with('scan_result', [
                 'valid' => false,
                 'state' => 'TiketAlreadyUsed',
@@ -181,10 +213,11 @@ class ScannerController extends Controller
             ]);
         }
 
-        // 6. Branch TiketValid (checkin_status == 'unused') -> UpdateStatus -> AlertSukses ("Check-in Berhasil! Silakan Masuk")
-        $targetStatus = 'used';$ticketColumnInfo = collect(DB::select('SHOW COLUMNS FROM tickets'))->keyBy('Field');
+        // 7. Check-in Valid
+        $targetStatus = 'used';
+        $ticketColumnInfo = collect(DB::select('SHOW COLUMNS FROM tickets'))->keyBy('Field');
         if ($ticketColumnInfo->has('status')) {
-            $tType =$ticketColumnInfo['status']->Type;
+            $tType = $ticketColumnInfo['status']->Type;
             if (str_contains($tType, "'used'")) {
                 $targetStatus = 'used';
             } elseif (str_contains($tType, "'checked_in'")) {
@@ -192,13 +225,14 @@ class ScannerController extends Controller
             }
         }
 
-        $now = now();$updateData = [];
-        if (in_array('checkin_status', $ticketCols, true))$updateData['checkin_status'] = 'used';
-        if (in_array('status', $ticketCols, true)) $updateData['status'] =$targetStatus;
-        if (in_array('checkin_at', $ticketCols, true)) $updateData['checkin_at'] =$now;
-        if (in_array('checked_in_at', $ticketCols, true)) $updateData['checked_in_at'] =$now;
-        if (in_array('scanned_at', $ticketCols, true)) $updateData['scanned_at'] =$now;
-        if (in_array('updated_at', $ticketCols, true)) $updateData['updated_at'] =$now;
+        $now = now();
+        $updateData = [];
+        if (in_array('checkin_status', $ticketCols, true)) $updateData['checkin_status'] = 'used';
+        if (in_array('status', $ticketCols, true)) $updateData['status'] = $targetStatus;
+        if (in_array('checkin_at', $ticketCols, true)) $updateData['checkin_at'] = $now;
+        if (in_array('checked_in_at', $ticketCols, true)) $updateData['checked_in_at'] = $now;
+        if (in_array('scanned_at', $ticketCols, true)) $updateData['scanned_at'] = $now;
+        if (in_array('updated_at', $ticketCols, true)) $updateData['updated_at'] = $now;
 
         if (! empty($updateData)) {
             DB::table('tickets')->where('id', $ticket->id)->update($updateData);

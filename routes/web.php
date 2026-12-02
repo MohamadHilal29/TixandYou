@@ -24,6 +24,7 @@ Route::get('/checkout/review', [CheckoutController::class, 'review'])->name('che
 Route::post('/checkout/process', [CheckoutController::class, 'processOrder'])->name('checkout.process');
 Route::get('/checkout/payment/{order}', [CheckoutController::class, 'paymentPage'])->name('checkout.payment');
 Route::post('/checkout/payment/{order}', [CheckoutController::class, 'confirmPayment'])->name('checkout.payment.confirm');
+Route::post('/checkout/payment/{order}/cancel', [CheckoutController::class, 'cancelOrder'])->name('checkout.payment.cancel');
 Route::get('/checkout/confirm/{order}', [CheckoutController::class, 'orderConfirm'])->name('checkout.confirm');
 Route::get('/checkout/confirm/{order}/pdf', [CheckoutController::class, 'downloadPdf'])->name('checkout.pdf');
 
@@ -55,13 +56,14 @@ Route::middleware(['auth', 'role:admin,superadmin'])->group(function () {
     Route::patch('/admin/payouts/{id}', [PayoutController::class, 'updateStatus'])->name('admin.payouts.update');
 });
 
-// Dashboard Admin (Moderasi Pendaftaran EO & Approval Event)
+// Dashboard Admin (Moderasi Pendaftaran EO, Approval Event & Pembatalan/Refund Massal)
 Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
     Route::post('/admin/eo-applications/{user}/approve', [AdminController::class, 'approveEo'])->name('admin.eo.approve');
     Route::post('/admin/eo-applications/{user}/reject', [AdminController::class, 'rejectEo'])->name('admin.eo.reject');
     Route::post('/admin/events/{event}/approve', [AdminController::class, 'approveEvent'])->name('admin.events.approve');
     Route::post('/admin/events/{event}/reject', [AdminController::class, 'rejectEvent'])->name('admin.events.reject');
+    Route::post('/admin/events/{event}/cancel', [AdminController::class, 'cancelEvent'])->name('admin.events.cancel');
 });
 
 // Dashboard & Global Monitoring Super Admin

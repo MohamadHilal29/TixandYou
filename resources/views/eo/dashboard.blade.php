@@ -68,22 +68,37 @@
         @else
             <div class="space-y-3">
                 @foreach ($events as $event)
-                    <div class="p-4 rounded-xl border border-zinc-200/80 bg-[#FAFAFA] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    @php
+                        [$badgeClass, $badgeLabel] = match ($event->status) {
+                            'published' => ['bg-emerald-100 text-emerald-800', 'Published (Tayang)'],
+                            'completed' => ['bg-zinc-200 text-zinc-700', 'Event Selesai'],
+                            'cancelled' => ['bg-red-100 text-red-800', 'Dibatalkan Admin (Refund Massal)'],
+                            'rejected'  => ['bg-rose-100 text-rose-800', 'Ditolak Admin'],
+                            default     => ['bg-amber-100 text-amber-800', 'Menunggu Review Admin'],
+                        };
+                    @endphp
+                    <div class="p-4 rounded-xl border {{ $event->status === 'cancelled' ? 'border-red-200 bg-red-50/40' : 'border-zinc-200/80 bg-[#FAFAFA]' }} flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div class="space-y-1.5">
                             <div class="flex flex-wrap items-center gap-2">
                                 <h3 class="text-sm font-bold text-[#0A0A0A]">{{ $event->title }}</h3>
-                                <span class="px-2.5 py-0.5 text-[10px] font-bold rounded-full capitalize
-                                    {{ $event->status === 'published' ? 'bg-emerald-100 text-emerald-800' : ($event->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') }}">
-                                    {{ $event->status === 'published' ? 'Published (Tayang)' : ($event->status === 'rejected' ? 'Rejected' : 'Menunggu Review Admin') }}
+                                <span class="px-2.5 py-0.5 text-[10px] font-bold rounded-full {{ $badgeClass }}">
+                                    {{ $badgeLabel }}
                                 </span>
                             </div>
                             <p class="text-xs text-[#52525B]">
                                 {{ $event->category ?? 'Event' }} &bull; {{ \Carbon\Carbon::parse($event->event_date)->format('d M Y') }} ({{ $event->start_time ?? '18:00' }} - {{ $event->end_time ?? '23:00' }}) &bull; {{ $event->venue_name }}
                             </p>
+
+                            @if (in_array($event->status, ['cancelled', 'rejected'], true) && ! empty($event->rejection_reason))
+                                <p class="text-[11px] font-medium text-red-700 bg-red-100/70 px-3 py-1.5 rounded-lg">
+                                    Keterangan: {{ $event->rejection_reason }}
+                                </p>
+                            @endif
+
                             <div class="flex flex-wrap gap-2 pt-1">
                                 @foreach ($event->ticketCategories as $cat)
                                     <span class="px-2.5 py-1 text-[11px] bg-white border border-zinc-200 rounded-lg text-[#0A0A0A]">
-                                        {{ $cat->name }}: <strong>Rp {{ number_format((float) $cat->price, 0, ',', '.') }}</strong> (Kuota {{ $cat->quota }})
+                                        {{ $cat->name }}: <strong>Rp {{ number_format((float) $cat->price, 0, ',', '.') }}</strong> (Kuota {{ $cat->quota }}, Terjual {{ $cat->sold }})
                                     </span>
                                 @endforeach
                             </div>
@@ -173,10 +188,13 @@
                               class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 focus:outline-none focus:border-[#0A0A0A]">{{ old('description') }}</textarea>
                 </div>
 
-                <div>
-                    <label class="block font-semibold text-[#0A0A0A] mb-1">Poster / Banner Acara (JPG/PNG/WEBP, Maks. 2MB)</label>
+                <div class="space-y-1.5">
+                    <label class="block font-semibold text-[#0A0A0A]">Poster / Banner Acara (JPG/PNG/WEBP, Maks. 2MB)</label>
                     <input type="file" name="poster" accept="image/*"
                            class="w-full px-3.5 py-2 rounded-xl border border-zinc-300 bg-[#FAFAFA]">
+                    <p class="text-[11px] text-[#52525B]">
+                        Rekomendasi ukuran: <strong>Rasio 16:9 (Landscape, contoh 1280 &times; 720 px atau 1920 &times; 1080 px)</strong> agar gambar banner tampil utuh tanpa terpotong di katalog beranda maupun halaman detail event.
+                    </p>
                 </div>
             </div>
 

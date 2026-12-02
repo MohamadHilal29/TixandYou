@@ -30,7 +30,7 @@
                 Admin Operasional
             </span>
             <h1 class="text-xl sm:text-2xl font-bold text-[#0A0A0A]">Panel Moderasi & Approval</h1>
-            <p class="text-xs text-[#52525B] mt-0.5">Verifikasi pendaftaran mitra EO, pengajuan acara beserta poster, dan pencairan dana.</p>
+            <p class="text-xs text-[#52525B] mt-0.5">Verifikasi pendaftaran mitra EO, pengajuan acara, pencairan dana, dan pembatalan/refund event.</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -83,7 +83,7 @@
         </div>
     </div>
 
-    <!-- 1. Antrean Pendaftaran Event Organizer (Card 1 Join EO) -->
+    <!-- 1. Antrean Pendaftaran Event Organizer -->
     <div class="bg-white rounded-2xl p-6 border border-zinc-200/80 shadow-xs">
         <h2 class="text-base font-bold text-[#0A0A0A] mb-4">Antrean Pendaftaran EO ({{ $pendingEoList->count() }})</h2>
         @if ($pendingEoList->isEmpty())
@@ -137,7 +137,6 @@
                                 </td>
                             </tr>
 
-                            <!-- Modal Detail Pendaftaran EO -->
                             <div id="modalEo-{{ $eoApp->id }}" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
                                 <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-5 text-xs">
                                     <div class="flex items-center justify-between border-b border-zinc-100 pb-3">
@@ -192,7 +191,7 @@
         @endif
     </div>
 
-    <!-- 2. Antrean Pengajuan Event (Beserta Preview Gambar Poster & Detail Tiket) -->
+    <!-- 2. Antrean Pengajuan Event -->
     <div class="bg-white rounded-2xl p-6 border border-zinc-200/80 shadow-xs">
         <h2 class="text-base font-bold text-[#0A0A0A] mb-4">Antrean Pengajuan Event ({{ $pendingEventsList->count() }})</h2>
         @if ($pendingEventsList->isEmpty())
@@ -213,8 +212,8 @@
                     <tbody class="divide-y divide-zinc-100">
                         @foreach ($pendingEventsList as $event)
                             @php
-                                $posterFile = $event->poster ?? $event->image ?? null;
-                                $posterSrc = $posterFile ? asset('storage/' . ltrim($posterFile, '/')) : ($event->banner_url ?? null);
+                                $posterFile = $event->banner_path ?? $event->poster ?? $event->image ?? null;
+                                $posterSrc = $posterFile ? asset('storage/' . ltrim(preg_replace('#^/storage/#', '', $posterFile), '/')) : ($event->banner_url ?? null);
                             @endphp
                             <tr>
                                 <td class="py-3 pr-4">
@@ -250,7 +249,6 @@
                                 </td>
                             </tr>
 
-                            <!-- Modal Detail Pengajuan Event + Preview Poster + Tiket -->
                             <div id="modalEvent-{{ $event->id }}" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
                                 <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-5 text-xs">
                                     <div class="flex items-center justify-between border-b border-zinc-100 pb-3">
@@ -262,7 +260,6 @@
                                                 class="text-[#52525B] hover:text-[#0A0A0A] font-bold cursor-pointer">&#10005;</button>
                                     </div>
 
-                                    <!-- Preview Poster / Banner -->
                                     <div class="rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
                                         @if ($posterSrc)
                                             <img src="{{ $posterSrc }}" alt="Poster {{ $event->title }}" class="w-full max-h-64 object-cover">
@@ -356,9 +353,9 @@
                     <tbody class="divide-y divide-zinc-100">
                         @foreach ($recentPayouts as $p)
                             @php
-                                $pNominal = (float) ($p->net_amount ?? $p->gross_amount ?? $p->amount ?? $p->total_amount ?? $p->requested_amount ?? $p->payout_amount ?? 0);
-                                $pRekening = $p->bank_account_number ?? $p->account_number ?? '-';
-                                $pPemilik = $p->bank_account_holder ?? $p->bank_account_name ?? $p->account_holder ?? '-';
+                                $pNominal = (float) ($p->net_amount ?? $p->gross_amount ?? 0);
+                                $pRekening = $p->bank_account_number ?? '-';
+                                $pPemilik = $p->bank_account_holder ?? '-';
                             @endphp
                             <tr>
                                 <td class="py-3 pr-4">
@@ -404,7 +401,7 @@
         @endif
     </div>
 
-    <!-- 4. Seluruh Event di Sistem -->
+    <!-- 4. Seluruh Event di Sistem (Termasuk Pembatalan Event & Mass Refund) -->
     <div class="bg-white rounded-2xl p-6 border border-zinc-200/80 shadow-xs">
         <h2 class="text-base font-bold text-[#0A0A0A] mb-4">Seluruh Event di Sistem ({{ $allEventsList->count() }})</h2>
         <div class="overflow-x-auto">
@@ -414,20 +411,72 @@
                         <th class="py-2.5 pr-4 font-semibold">Judul Event</th>
                         <th class="py-2.5 px-4 font-semibold">Penyelenggara (EO)</th>
                         <th class="py-2.5 px-4 font-semibold">Tanggal</th>
-                        <th class="py-2.5 pl-4 font-semibold">Status</th>
+                        <th class="py-2.5 px-4 font-semibold">Status</th>
+                        <th class="py-2.5 pl-4 font-semibold">Aksi Operasional</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-zinc-100">
                     @foreach ($allEventsList as $event)
+                        @php
+                            $statusBadge = match ($event->status) {
+                                'published' => 'bg-emerald-100 text-emerald-800',
+                                'completed' => 'bg-zinc-200 text-zinc-800',
+                                'cancelled' => 'bg-red-100 text-red-800',
+                                'rejected' => 'bg-rose-100 text-rose-800',
+                                default => 'bg-amber-100 text-amber-800',
+                            };
+                        @endphp
                         <tr>
-                            <td class="py-3 pr-4 font-semibold text-[#0A0A0A]">{{ $event->title }}</td>
+                            <td class="py-3 pr-4">
+                                <a href="{{ route('event.detail', $event->slug) }}" target="_blank" class="font-semibold text-[#0A0A0A] hover:underline">
+                                    {{ $event->title }}
+                                </a>
+                            </td>
                             <td class="py-3 px-4 text-[#52525B]">{{ $event->eo->organization_name ?? $event->eo->name ?? 'Event Organizer' }}</td>
                             <td class="py-3 px-4 text-[#52525B]">{{ \Carbon\Carbon::parse($event->event_date)->format('d M Y') }}</td>
-                            <td class="py-3 pl-4">
-                                <span class="px-2.5 py-0.5 text-[11px] font-semibold rounded-full capitalize
-                                    {{ $event->status === 'published' ? 'bg-emerald-100 text-emerald-800' : ($event->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') }}">
+                            <td class="py-3 px-4">
+                                <span class="px-2.5 py-0.5 text-[11px] font-semibold rounded-full uppercase {{ $statusBadge }}">
                                     {{ $event->status }}
                                 </span>
+                            </td>
+                            <td class="py-3 pl-4">
+                                @if ($event->status === 'published')
+                                    <button type="button" onclick="document.getElementById('modalCancelEvent-{{ $event->id }}').classList.remove('hidden')"
+                                            class="px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer">
+                                        Batalkan &amp; Refund
+                                    </button>
+
+                                    <div id="modalCancelEvent-{{ $event->id }}" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                                        <form action="{{ route('admin.events.cancel', $event->id) }}" method="POST"
+                                              class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4 text-xs">
+                                            @csrf
+                                            <div class="flex items-center justify-between border-b border-zinc-100 pb-3">
+                                                <h3 class="text-base font-bold text-red-700">Batalkan Event &amp; Refund Massal</h3>
+                                                <button type="button" onclick="document.getElementById('modalCancelEvent-{{ $event->id }}').classList.add('hidden')"
+                                                        class="text-[#52525B] hover:text-[#0A0A0A] font-bold cursor-pointer">&#10005;</button>
+                                            </div>
+                                            <p class="text-[#52525B] leading-relaxed">
+                                                Tindakan ini akan membatalkan <strong class="text-[#0A0A0A]">{{ $event->title }}</strong>, mengubah seluruh transaksi lunas &amp; tiket menjadi <strong class="text-red-700">REFUNDED</strong>, serta memblokir tiket pada Web Scanner.
+                                            </p>
+                                            <div>
+                                                <label class="block font-bold text-[#0A0A0A] mb-1">Alasan Pembatalan</label>
+                                                <textarea name="cancellation_reason" rows="3" required
+                                                          placeholder="Contoh: Force majeure / penjadwalan ulang dari pihak penyelenggara."
+                                                          class="w-full px-3 py-2 border border-zinc-300 rounded-xl focus:outline-none focus:border-[#0A0A0A]"></textarea>
+                                            </div>
+                                            <div class="flex items-center justify-end gap-2 pt-2">
+                                                <button type="button" onclick="document.getElementById('modalCancelEvent-{{ $event->id }}').classList.add('hidden')"
+                                                        class="px-4 py-2 font-semibold text-[#52525B] cursor-pointer">Tutup</button>
+                                                <button type="submit"
+                                                        class="px-4 py-2 font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer">
+                                                    Konfirmasi Pembatalan &amp; Refund
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                @else
+                                    <span class="text-[11px] text-[#52525B]">-</span>
+                                @endif
                             </td>
                         </tr>
                     @endforeach
